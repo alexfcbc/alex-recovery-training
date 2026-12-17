@@ -36,6 +36,17 @@ header.top{position:sticky; top:0; z-index:20; background:rgba(15,17,21,.92); ba
 .ex-meta{color:var(--sub); font-size:12.5px; margin-top:2px;}
 .badge{display:inline-flex; align-items:center; gap:3px; font-size:10.5px; padding:2px 6px; border-radius:6px; margin-left:6px; vertical-align:middle;}
 .badge.caution{background:rgba(245,166,35,.18); color:var(--amber); border:1px solid rgba(245,166,35,.4);}
+.badge{white-space:nowrap;}
+.badge.ss{background:rgba(79,168,255,.15); color:var(--accent); border:1px solid rgba(79,168,255,.35);}
+.badge.ok{background:rgba(62,207,142,.15); color:var(--green); border:1px solid rgba(62,207,142,.4);}
+.badge.warn{background:rgba(245,166,35,.18); color:var(--amber); border:1px solid rgba(245,166,35,.4);}
+.exercise.ssrow{border-left:3px solid var(--accent2); padding-left:10px;}
+.exercise.ssrow.ssa{border-bottom:none; padding-bottom:4px;}
+.exercise.ssrow.ssb{border-top:none; padding-top:4px; margin-bottom:6px;}
+.archnote{background:rgba(245,166,35,.12); border:1px solid rgba(245,166,35,.4); border-radius:10px; padding:10px 12px; margin-bottom:10px; font-size:13px;}
+.archrow{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 0; border-bottom:1px solid var(--border);}
+.archrow:last-child{border-bottom:none;}
+.archrow button{flex:none; padding:8px 12px; font-size:13px;}
 .ex-actions{display:flex; gap:6px; flex-shrink:0;}
 .iconbtn{background:var(--card2); border:1px solid var(--border); color:var(--text); width:30px; height:30px; border-radius:8px; font-size:14px; display:flex; align-items:center; justify-content:center;}
 .sets{margin-top:10px; display:flex; flex-direction:column; gap:6px;}
@@ -172,7 +183,7 @@ a{color:var(--accent);}
     <div class="card"><h3>🏃 Running</h3><div id="runProgress"></div></div>
     <div class="card">
       <h3>This week's volume</h3>
-      <p class="small">Sets logged this week per muscle group, vs. the programme's 10–15 sets/week guideline. Grouping is approximate — for general tracking, not exact science.</p>
+      <p class="small" id="bandText">Sets logged this week per muscle group. Grouping is approximate — for general tracking, not exact science.</p>
       <div class="muscletally" id="muscleTally"></div>
     </div>
   </div>
@@ -202,7 +213,7 @@ a{color:var(--accent);}
 
     <div class="card">
       <h3>Fortnight planner</h3>
-      <p class="small">Drives the Plan tab: focus, where you are in the 5-2-2-5 rota, Couch to 5K progress and gym round counters.</p>
+      <p class="small">Drives the Plan tab: focus, plan version, where you are in the 5-2-2-5 rota, Couch to 5K progress and gym round counters.</p>
       <div id="rotaSettings"></div>
     </div>
 
@@ -231,6 +242,14 @@ a{color:var(--accent);}
     </div>
 
     <div class="card">
+      <h3>Archived programmes</h3>
+      <p class="small">Everything from before the 2-session plan is hidden, not deleted. Restore a programme and it appears in the programme picker again, with its history and position intact.</p>
+      <div id="archiveSettings"></div>
+    </div>
+
+    <details style="margin-bottom:12px">
+    <summary class="small" style="cursor:pointer;padding:8px 2px"><b>Advanced</b> — gyms, equipment &amp; exercise preferences</summary>
+    <div class="card">
       <h3>Gyms &amp; equipment</h3>
       <p class="small">Tick the equipment each gym HAS. When you pick a gym on the Train tab (or set a weekday below), exercises that need missing kit are swapped to the best alternative that works there — labelled "auto-swapped", and revertible with 🔁. Until you enter real equipment lists, nothing is swapped for equipment reasons.</p>
       <div id="gymSettings"></div>
@@ -241,6 +260,7 @@ a{color:var(--accent);}
       <p class="small">"Always use Y instead of X" — applied automatically each session whenever Y's equipment is available. Useful for lifts you'd rather avoid.</p>
       <div id="prefSettings"></div>
     </div>
+    </details>
 
     <div class="card">
       <h3>Manually set position</h3>
@@ -259,6 +279,7 @@ a{color:var(--accent);}
     <div class="card">
       <button class="secondary" style="width:100%; margin-bottom:10px;" onclick="exportData()">Export data as JSON</button>
       <button class="secondary danger" style="width:100%;" onclick="clearAllData()">Clear all local data</button>
+      <p class="small" id="appVersion" style="margin-top:12px;text-align:center"></p>
     </div>
   </div>
 
@@ -272,6 +293,7 @@ a{color:var(--accent);}
   <button data-tab="settings" onclick="showTab('settings')"><span class="ic">⚙️</span>Settings</button>
 </div>
 
+<input type="file" id="snapFile" accept=".json,application/json" style="display:none" onchange="snapshotFileChosen(this)">
 <input type="file" id="garminFile" accept=".csv,text/csv" style="display:none" onchange="garminFileChosen(this)">
 <div class="modal-overlay" id="modalOverlay" onclick="if(event.target===this) closeModal()">
   <div class="modal" id="modalBody"></div>
@@ -1077,6 +1099,52 @@ function buildFortnightGymBlocks(){
   }));
 }
 
+/* ---- Simple 2-session programme: Full Body A + B (~40-45 min each) ----
+   Designed for 2 gym sessions a week: hernia-safer (machine / seated / chest-supported), the lifts Alex likes
+   (Hack Squat, Leg Press, Hip Thrust Machine, calf raise), supersets to keep each session under 45 minutes.
+   A = squat-biased, B = hip-biased. Rows with ss:'a' / ss:'b' are supersetted (rest only after the pair).
+   Progression is per session TYPE on a 6-round ladder (see S2_LADDER), counted by sessions done, not calendar. */
+const S2_TYPES = ["A","B"];
+const S2_SHORT = {A:'squat', B:'hip'};
+const S2_LABELS = {A:"Full Body A — squat-biased (~40 min)", B:"Full Body B — hip-biased (~40 min)"};
+// [name, baseSets, reps, rest (min, after the set or after the pair), superset side, main lift?]
+const S2_BASE = {
+  A: [["Hack Squat",3,"8-10","2",null,true],
+      ["Chest-Supported Machine Press",3,"10-12","0","a"],["Chest-Supported T-Bar Row",3,"10-12","1.5","b"],
+      ["Seated Leg Curl",3,"12-15","0","a"],["Seated Calf Raise",3,"12-15","1.25","b"],
+      ["Cable Lateral Raise",2,"12-15","0","a"],["Tricep Pressdown",2,"12-15","1","b"]],
+  B: [["Hip Thrust Machine",3,"10-12","2",null,true],
+      ["Machine Incline Chest Press",3,"8-10","0","a"],["Neutral-Grip Pulldown",3,"10-12","1.5","b"],
+      ["Leg Press",3,"12-15","0","a"],["Single Dead Bug",3,"8","1.5","b"],
+      ["Lever Shoulder Press",2,"10-12","0","a"],["Cable Curl",2,"12-15","1","b"]]
+};
+// R1 intro (one set fewer, RPE 7) -> R2-R4 (RPE 8) -> R5 push (main lifts RPE 9) -> R6 deload (2 sets, RPE 6) -> repeat
+const S2_LADDER = [
+  {rpe:7, mode:'minus1'}, {rpe:8, mode:'base'}, {rpe:8, mode:'base'}, {rpe:8, mode:'base'},
+  {rpe:9, mode:'base', push:true}, {rpe:6, mode:'deload', deload:true}
+];
+function buildSimpleBlocks(){
+  return S2_LADDER.map((wk,i)=>({
+    label: wk.deload ? `Round ${i+1} — Deload` : `Round ${i+1}`,
+    weeks:[i+1], builtInDeload:!!wk.deload,
+    days: S2_TYPES.map(t=> S2_BASE[t].map(([name,baseSets,reps,rest,ss,main])=>{
+      let sets = baseSets;
+      if(wk.mode==='minus1') sets = Math.max(2, baseSets-1);
+      else if(wk.mode==='deload') sets = 2;
+      const rpe = (wk.push && !main) ? 8 : wk.rpe;
+      const row = d(name, sets, reps, rpe, rest);
+      if(ss) row.ss = ss;
+      return row;
+    }))
+  }));
+}
+// Gym "kits": the programmes driven by the fortnight rota (types, labels, progression ladder, where round counts live).
+const GYM_KITS = {
+  myfortnight:{types:FG_TYPES, labels:FG_LABELS, short:FG_SHORT, ladder:FG_LADDER, countsKey:'counts'},
+  simple:{types:S2_TYPES, labels:S2_LABELS, short:S2_SHORT, ladder:S2_LADDER, countsKey:'counts2'}
+};
+function isGymKit(id){ return !!GYM_KITS[id]; }
+
 const PROGRAMS = {
 fullbody: { id:"fullbody", label:"Full Body", family:"nippard", finite:true, totalWeeks:8, daysPerWeek:3,
   dayLabels:["Full Body #1","Full Body #2","Full Body #3"],
@@ -1158,8 +1226,20 @@ ppl: { id:"ppl", label:"Push/Pull/Legs Hypertrophy (Int/Adv)", family:"nippard_i
 myfortnight: { id:"myfortnight", label:"My Fortnight (gym A/B/C/U)", family:"mine", finite:false, bakedRpe:true,
   deloadTagText:"Deload round — 2 sets per lift at a gentle RPE 6. Bank some recovery before the next push.",
   daysPerWeek:4, dayLabels: FG_TYPES.map(t=>FG_LABELS[t]),
-  blocks: buildFortnightGymBlocks() }
+  blocks: buildFortnightGymBlocks() },
+simple: { id:"simple", label:"Full Body A/B (45 min)", family:"mine", finite:false, bakedRpe:true, timed:true, band:[6,10],
+  deloadTagText:"Deload round — 2 sets per lift at a gentle RPE 6. Bank some recovery, then the cycle starts again.",
+  daysPerWeek:2, dayLabels: S2_TYPES.map(t=>S2_LABELS[t]),
+  blocks: buildSimpleBlocks() }
 };
+
+/* ============ ARCHIVED PROGRAMMES ============
+   Everything built before the 2-session plan is "archived": hidden from the programme picker, but never deleted.
+   Settings -> Archived programmes has a Restore button for each (state.restored lists the ones brought back).
+   Progress, history and drafts for archived programmes stay in state/history exactly as they were. */
+const APP_VERSION = "v4 · 2-session plan · 17 Dec 2026";
+const ARCHIVED_DEFAULT = ["fullbody","upperlower","split","rp","jsa3","jsa4","hfFullBody","ppl","myfortnight"];
+function isArchived(id){ return ARCHIVED_DEFAULT.includes(id) && !((state.restored)||[]).includes(id); }
 
 /* ============ PHYSIO-PRESCRIBED REHAB EXERCISES ============
    3 physio exercises rotate evenly through every training session, one per
@@ -1327,7 +1407,7 @@ function setGym(id){
 const LS_STATE = "actraining_state_v2";
 const LS_HIST = "actraining_history_v2";
 const DEFAULT_STATE = {
-  name:"", sheetsUrl:"", activeProgram:"fullbody", cautionOn:true, cautionBannerDismissed:false, jsaHistorySeeded:false, physioRotationIndex:0, stateSyncedAt:0,
+  name:"", sheetsUrl:"", activeProgram:"simple", restored:[], migratedV4:true, cautionOn:true, cautionBannerDismissed:false, jsaHistorySeeded:false, physioRotationIndex:0, stateSyncedAt:0,
   // Gym profiles (equipment-aware swaps). Until real equipment lists are entered, every gym starts with
   // everything ticked (except hip thrust machine), so nothing is swapped for equipment reasons.
   gyms: { A:{name:"Gym A", equipment:defaultGymEquipment()}, B:{name:"Gym B", equipment:defaultGymEquipment()} },
@@ -1348,10 +1428,11 @@ const DEFAULT_STATE = {
     jsa4:{seqIndex:0, deload:false, draft:{}},
     hfFullBody:{seqIndex:0, deload:false, draft:{}},
     ppl:{seqIndex:0, deload:false, draft:{}},
-    myfortnight:{seqIndex:0, deload:false, draft:{}}
+    myfortnight:{seqIndex:0, deload:false, draft:{}},
+    simple:{seqIndex:0, deload:false, draft:{}}
   },
   // My Fortnight rota (see ROTA_DEFAULT / rotaState() in the MY FORTNIGHT module)
-  rota: {focus:'balanced', anchorDate:'2026-11-09', c25k:{week:2, run:3, done:false}, counts:{A:0,B:0,C:0,U:0}, done:{}, extras:{}, bonusDates:{'2026-11-09':true}}
+  rota: {focus:'balanced', anchorDate:'2026-11-09', c25k:{week:2, run:3, done:false}, counts:{A:0,B:0,C:0,U:0}, counts2:{A:0,B:0}, done:{}, extras:{}, bonusDates:{'2026-11-09':true}}
 };
 
 /* ============ PROGRAMME FAMILIES (for the picker modal) ============ */
@@ -1360,7 +1441,7 @@ const FAMILIES = [
   { key:"nippard_intermediate", label:"Jeff Nippard — Intermediate/Advanced", programs:["hfFullBody","ppl"] },
   { key:"rp", label:"RP Hypertrophy (Hernia-Safe)", programs:["rp"] },
   { key:"jsa", label:"JSA Coached Programs", programs:["jsa3","jsa4"] },
-  { key:"mine", label:"My Fortnight (gym + run + swim rota)", programs:["myfortnight"] }
+  { key:"mine", label:"My plan (gym + run + swim rota)", programs:["simple","myfortnight"] }
 ];
 
 /* ============ JSA HISTORICAL SEED DATA ============ */
@@ -1449,11 +1530,26 @@ function seedJsaHistoryIfNeeded(){
 let state = loadState();
 let history = loadHistory();
 
+// Makes any state (old local copy, or one pulled from Sheets by an older app version) safe for this version:
+// every programme has a slot, `restored` exists, and (once) the app moves to the new 2-session programme.
+function healState(s){
+  if(!s.programs || typeof s.programs!=='object') s.programs={};
+  Object.keys(PROGRAMS).forEach(id=>{
+    if(!s.programs[id] || typeof s.programs[id]!=='object') s.programs[id]={seqIndex:0, deload:false, draft:{}};
+    if(!s.programs[id].draft) s.programs[id].draft={};
+    if(typeof s.programs[id].seqIndex!=='number') s.programs[id].seqIndex=0;
+  });
+  if(!Array.isArray(s.restored)) s.restored=[];
+  if(!PROGRAMS[s.activeProgram]) s.activeProgram='simple';
+  if(!s.migratedV4){ s.migratedV4=true; s.activeProgram='simple'; }
+  return s;
+}
 function loadState(){
-  try{ const raw = localStorage.getItem(LS_STATE); if(!raw) return JSON.parse(JSON.stringify(DEFAULT_STATE));
+  try{ const raw = localStorage.getItem(LS_STATE); if(!raw) return healState(JSON.parse(JSON.stringify(DEFAULT_STATE)));
     const parsed = JSON.parse(raw);
-    return Object.assign(JSON.parse(JSON.stringify(DEFAULT_STATE)), parsed, {programs:Object.assign(JSON.parse(JSON.stringify(DEFAULT_STATE)).programs, parsed.programs||{})});
-  }catch(e){ return JSON.parse(JSON.stringify(DEFAULT_STATE)); }
+    if(!parsed.migratedV4) parsed.migratedV4 = false;   // old saves: heal once -> switch to the new programme
+    return healState(Object.assign(JSON.parse(JSON.stringify(DEFAULT_STATE)), parsed, {programs:Object.assign(JSON.parse(JSON.stringify(DEFAULT_STATE)).programs, parsed.programs||{})}));
+  }catch(e){ return healState(JSON.parse(JSON.stringify(DEFAULT_STATE))); }
 }
 function saveState(){
   if(state.sheetsUrl && state.name){
@@ -1497,7 +1593,7 @@ function renderProgPicker(){
 
 function switchProgram(id){
   state.activeProgram = id;
-  if(id==='myfortnight') setFortnightPos(nextDueGymType());
+  if(isGymKit(id)) setGymPos(id, nextDueGym(id));
   saveState();
   closeModal();
   renderAll();
@@ -1513,12 +1609,14 @@ function openProgramPicker(isCompletion, completedLabel){
     html += `<h3>Switch Programme</h3><p class="small">Pick any programme below — your progress on each is kept separately, so you can always come back.</p>`;
   }
   FAMILIES.forEach(fam=>{
+    if(!fam.comingSoon && !fam.programs.some(pid=>!isArchived(pid) || pid===state.activeProgram)) return;
     html += `<h4 style="margin:16px 0 6px;">${escapeHtml(fam.label)}</h4>`;
     if(fam.comingSoon){
       html += `<div class="subbox" style="opacity:.6;">🔒 Coming soon<br><span class="small">${escapeHtml(fam.note||'')}</span></div>`;
       return;
     }
     fam.programs.forEach(pid=>{
+      if(isArchived(pid) && pid!==state.activeProgram) return;
       const p = PROGRAMS[pid];
       const isActive = pid===state.activeProgram;
       const lenLabel = p.finite ? `${p.totalWeeks} weeks · ${p.daysPerWeek}x/week` : `Ongoing · ${p.daysPerWeek}x/week`;
@@ -1528,8 +1626,39 @@ function openProgramPicker(isCompletion, completedLabel){
       </div>`;
     });
   });
+  html += `<p class="small" style="margin-top:14px">Older programmes are archived, not deleted — bring any back from Settings → Archived programmes.</p>`;
   document.getElementById('modalBody').innerHTML = html;
   document.getElementById('modalOverlay').classList.add('show');
+}
+
+/* ---- session length estimate (programmes flagged timed:true) ----
+   4 min warm-up, ~90 s extra warm-up set on the first lift, ~40 s per working set (30 s for dead bugs), the listed
+   rest between sets (one rest per superset round), and ~60 s to change stations. */
+function restSecs(r){
+  const m = String(r==null?'0':r).match(/\d+(?:\.\d+)?/g) || ['0'];
+  const n = m.map(parseFloat); return Math.round(n.reduce((a,b)=>a+b,0)/n.length*60);
+}
+function estimateSessionMinutes(exs){
+  const work = nm => /dead bug/i.test(nm) ? 30 : 40;
+  let secs = 240, i = 0, first = true;
+  while(i < exs.length){
+    const ex = exs[i], nx = exs[i+1];
+    if(ex.ss==='a' && nx && nx.ss==='b'){
+      const sets = Math.max(ex.sets, nx.sets);
+      secs += sets*(work(ex.name)+work(nx.name)+10) + (sets-1)*restSecs(nx.rest) + 60; i += 2;
+    } else {
+      secs += ex.sets*work(ex.name) + (ex.sets-1)*restSecs(ex.rest) + 60; i++;
+    }
+    if(first){ secs += 90; first = false; }
+  }
+  return Math.round(secs/60);
+}
+// Gym chips (which gym you're in) only matter once real equipment lists / weekday gyms have been entered.
+function gymsConfigured(){
+  if((state.gymByWeekday||[]).some(Boolean)) return true;
+  if(state.gymToday && state.gymToday.date===todayStr() && state.gymToday.id) return true;
+  const def = defaultGymEquipment().slice().sort().join();
+  return ['A','B'].some(id=> state.gyms && state.gyms[id] && (state.gyms[id].equipment||[]).slice().sort().join()!==def);
 }
 
 function renderTrain(){
@@ -1547,25 +1676,35 @@ function renderTrain(){
   if(applyGymSwaps(st.draft[draftKey], dayExercises)) saveState();
 
   let anyCaution = dayExercises.some(ex=> EX[ex.baseName||ex.name] && EX[ex.baseName||ex.name].caution);
-  document.getElementById('cautionBanner').style.display = (anyCaution && state.cautionOn && !state.cautionBannerDismissed) ? 'flex' : 'none';
+  document.getElementById('cautionBanner').style.display = (anyCaution && state.cautionOn && state.cautionBannerDismissed!==todayStr()) ? 'flex' : 'none';
 
-  const weekLabel = progId==='myfortnight' ? `Round ${entry.week} of ${FG_LADDER.length}${entry.deload?' · deload':''}` : (prog.finite ? `Week ${entry.week} of ${prog.totalWeeks}` : `Ongoing weekly routine`);
+  const kit = GYM_KITS[progId];
+  const weekLabel = kit ? `Round ${entry.week} of ${kit.ladder.length}${entry.deload?' · deload':''}` : (prog.finite ? `Week ${entry.week} of ${prog.totalWeeks}` : `Ongoing weekly routine`);
   const gymId = currentGymId();
-  let html = `<div class="gymbar"><span class="small">Gym today:</span>
+  let html = '';
+  if(isArchived(progId)){
+    html += `<div class="archnote"><b>${escapeHtml(prog.label)}</b> is archived — your history and progress in it are kept. <div style="display:flex;gap:8px;margin-top:8px"><button class="secondary" style="flex:1" onclick="restoreProgram('${progId}')">Restore it</button><button class="primary" style="flex:1" onclick="switchProgram('simple')">Use Full Body A/B</button></div></div>`;
+  }
+  if(gymsConfigured()){
+    html += `<div class="gymbar"><span class="small">Gym today:</span>
     ${['A','B'].map(id=>`<button class="gymchip ${gymId===id?'on':''}" onclick="setGym('${id}')">${escapeHtml(state.gyms[id].name)}</button>`).join('')}
     <button class="gymchip ${gymId?'':'on'}" onclick="setGym(null)">Not set</button></div>`;
-  if(progId==='myfortnight'){
-    html += `<div class="gymbar"><span class="small">Session:</span>${FG_TYPES.map(t=>`<button class="gymchip ${t===FG_TYPES[dayIdx]?'on':''}" onclick="startGymSession('${t}')" title="${escapeHtml(FG_LABELS[t])}">${t} · ${FG_SHORT[t]}</button>`).join('')}</div>`;
   }
+  if(kit){
+    html += `<div class="gymbar"><span class="small">Session:</span>${kit.types.map(t=>`<button class="gymchip ${t===kit.types[dayIdx]?'on':''}" onclick="startGymSession('${t}','${progId}')" title="${escapeHtml(kit.labels[t])}">${t} · ${kit.short[t]}</button>`).join('')}</div>`;
+  }
+  const estMin = prog.timed ? estimateSessionMinutes(dayExercises) : null;
   html += `<div class="card">
     <div class="sess-head">
       <div class="pos">${prog.label} — ${weekLabel} · ${dayLabel}</div>
-      <div class="lbl">${block.label}</div>
+      <div class="lbl">${block.label}${estMin!=null?` <span class="badge ${estMin<=45?'ok':'warn'}" title="Rough estimate: warm-up, sets, rests and station changes">≈ ${estMin} min</span>`:''}</div>
     </div>
     ${entry.deload?`<span class="deload-tag">${escapeHtml(prog.deloadTagText || 'Deload week — aim ~1-2 RPE lower / consider dropping the last set')}</span>`:''}
   `;
 
+  let ssNo = 0;
   dayExercises.forEach((ex, exi)=>{
+    if(ex.ss==='a') ssNo++;
     const info = EX[ex.baseName||ex.name] || {};
     const draft = st.draft[draftKey][exi] || {};
     const swappedTo = draft.swap || null;
@@ -1573,11 +1712,13 @@ function renderTrain(){
     const prevRef = findPrevWeights(progId, dayIdx, exi, ex.name);
     const cautionBadge = (info.caution && state.cautionOn && !swappedTo) ? `<span class="badge caution">⚠️ caution</span>` : '';
 
-    html += `<div class="exercise" data-exi="${exi}">
+    const ssBadge = ex.ss ? `<span class="badge ss">superset ${ssNo} · ${ex.ss==='a'?'1':'2'}/2</span>` : '';
+    const restTxt = ex.ss==='a' ? 'straight on to the next lift' : (ex.ss==='b' ? `rest ${ex.rest} min after the pair` : `rest ${ex.rest} min`);
+    html += `<div class="exercise${ex.ss?' ssrow ss'+ex.ss:''}" data-exi="${exi}">
       <div class="ex-head">
         <div>
-          <div class="ex-name">${escapeHtml(displayName)}${cautionBadge}${swappedTo?`<span class="swapped">${draft.auto?'auto-swapped':'swapped'} from ${escapeHtml(ex.name)}${draft.auto&&draft.autoReason?` · ${escapeHtml(draft.autoReason)}`:''}</span>`:''}</div>
-          <div class="ex-meta">${ex.sets}×${ex.reps} · ${rpeOrIntensityLabel((entry.deload && !prog.bakedRpe)? Math.max(5,ex.rpe-1): ex.rpe)}${targetWeightText(swappedTo ? swappedTo : (ex.baseName||ex.name), ex.rpe)} · rest ${ex.rest} min</div>
+          <div class="ex-name">${escapeHtml(displayName)}${ssBadge}${cautionBadge}${swappedTo?`<span class="swapped">${draft.auto?'auto-swapped':'swapped'} from ${escapeHtml(ex.name)}${draft.auto&&draft.autoReason?` · ${escapeHtml(draft.autoReason)}`:''}</span>`:''}</div>
+          <div class="ex-meta">${ex.sets}×${ex.reps} · ${rpeOrIntensityLabel((entry.deload && !prog.bakedRpe)? Math.max(5,ex.rpe-1): ex.rpe)}${targetWeightText(swappedTo ? swappedTo : (ex.baseName||ex.name), ex.rpe)} · ${restTxt}</div>
         </div>
         <div class="ex-actions">
           ${subOptions(ex, info).length? `<button class="iconbtn" title="Swap exercise" onclick="openSwap(${exi})">🔁</button>`:''}
@@ -1665,6 +1806,19 @@ function findPrevWeights(progId, dayIdx, exi, exName){
   if(entries[1]){
     entries[1].exercises[exi].sets.forEach((s,i)=>{ if(!out[i]) out[i] = {text:`wk${entries[1].week}: ${s.weight||'-'}kg×${s.reps||'-'}`, cls:'w2'}; });
   }
+  if(out.length) return out;
+  // Nothing logged for this exact programme/day/slot yet (e.g. a brand-new programme): fall back to the two most
+  // recent logs of the same lift, from ANY programme, so last weights carry over.
+  const hits = [];
+  for(const h of history){
+    if(h.program==='rota' || !h.exercises) continue;
+    const ex = h.exercises.find(e=> e && (e.name===exName || e.swappedFrom===exName || e.baseName===exName));
+    if(ex && ex.sets && ex.sets.some(x=>x.weight||x.reps)) hits.push({date:h.date, ex, ts:h.savedAt||0});
+  }
+  hits.sort((a,b)=> b.ts-a.ts);
+  hits.slice(0,2).forEach((h,k)=>{
+    h.ex.sets.forEach((s,i)=>{ if(!out[i]) out[i] = {text:`${(h.date||'').slice(5)}: ${s.weight||'-'}kg×${s.reps||'-'}`, cls:k?'w2':'w1'}; });
+  });
   return out;
 }
 
@@ -1743,7 +1897,7 @@ function openInfo(exi){
   const ex = dayExercises[exi];
   const info = EX[ex.baseName||ex.name] || {};
   let html = `<button class="close" onclick="closeModal()">✕</button><h3>${escapeHtml(ex.name)}</h3>
-    <div class="ex-meta">${ex.sets}×${ex.reps} · ${rpeOrIntensityLabel(ex.rpe)} · rest ${ex.rest} min</div>
+    <div class="ex-meta">${ex.sets}×${ex.reps} · ${rpeOrIntensityLabel(ex.rpe)} · ${ex.ss==='a'?'straight on to the next lift':'rest '+ex.rest+' min'+(ex.ss==='b'?' after the pair':'')}</div>
     <ul class="cuelist"><li>${escapeHtml(info.cue||'')}</li></ul>`;
   if(info.video){ html += `<a class="videolink" target="_blank" href="${info.video.url}">▶️ ${escapeHtml(info.video.title)}</a>`; }
   const infoOpts = subOptions(ex, info);
@@ -1833,14 +1987,14 @@ function saveSession(){
   // clear draft, advance
   st.draft[draftKey] = {};
   let justCompleted = false;
-  if(progId==='myfortnight') afterFortnightGymSave(record); else justCompleted = advanceSequence(progId);
+  if(isGymKit(progId)) afterGymSave(record); else justCompleted = advanceSequence(progId);
   state.physioRotationIndex = (state.physioRotationIndex + 1) % PHYSIO_EXERCISES.length;
   saveState();
   renderAll();
   if(justCompleted && prog.finite){
     openProgramPicker(true, prog.label);
   } else {
-    showToast(progId==='myfortnight' ? fortnightToast() : advanceToastMessage(progId));
+    showToast(isGymKit(progId) ? gymToast(progId) : advanceToastMessage(progId));
   }
 }
 function advanceSequence(progId){
@@ -1918,6 +2072,7 @@ async function restoreFromSheets(manual){
         const remoteState = JSON.parse(data.state.stateJSON);
         const keepUrl = state.sheetsUrl;
         Object.assign(state, remoteState);
+        healState(state);
         state.sheetsUrl = keepUrl;
         state.stateSyncedAt = remoteUpdatedAt;
         localStorage.setItem(LS_STATE, JSON.stringify(state)); // persist WITHOUT calling saveState() (avoid re-pushing what we just pulled)
@@ -1956,11 +2111,14 @@ function renderProgress(){
     });
   });
   const muscles = ['chest','back','shoulders','biceps','triceps','quads','hamstrings','glutes','calves','core'];
+  const band = (PROGRAMS[state.activeProgram]||{}).band || [10,15];
+  const bt = document.getElementById('bandText');
+  if(bt) bt.textContent = `Sets logged this week per muscle group, vs. the ${band[0]}–${band[1]} sets/week guideline for your current programme. Grouping is approximate — for general tracking, not exact science.`;
   document.getElementById('muscleTally').innerHTML = muscles.map(m=>{
     const v = tallies[m]||0;
-    const cls = v===0?'low':(v>=10&&v<=15?'ok':(v>15?'high':'low'));
-    const pct = Math.min(100, Math.round(v/15*100));
-    return `<div class="mtile"><div class="mname">${m}</div><div class="mval ${cls}">${v} sets</div><div class="mbar"><i style="width:${pct}%"></i></div></div>`;
+    const cls = v===0?'low':(v>=band[0]&&v<=band[1]?'ok':(v>band[1]?'high':'low'));
+    const pct = Math.min(100, Math.round(v/band[1]*100));
+    return `<div class="mtile"><div class="mname">${m}</div><div class="mval ${cls}">${v} ${v===1?'set':'sets'}</div><div class="mbar"><i style="width:${pct}%"></i></div></div>`;
   }).join('');
 
   renderConsistency();
@@ -1970,9 +2128,13 @@ function renderProgress(){
 }
 
 /* ============ HISTORY TAB ============ */
+let histFilter = 'all';
+function setHistFilter(f){ histFilter = f; renderHistory(); }
 function renderHistory(){
   if(history.length===0){ document.getElementById('historyList').innerHTML = `<p class="small">No sessions logged yet.</p>`; return; }
-  document.getElementById('historyList').innerHTML = history.map(h=>{
+  const chips = `<div class="gymbar">${[['all','All'],['current','Current'],['archived','Archived']].map(([k,l])=>`<button class="gymchip ${histFilter===k?'on':''}" onclick="setHistFilter('${k}')">${l}</button>`).join('')}</div>`;
+  const shown = history.filter(h=> histFilter==='all' ? true : (histFilter==='archived' ? isArchived(h.program) : !isArchived(h.program)));
+  document.getElementById('historyList').innerHTML = chips + (shown.length ? '' : `<p class="small">Nothing here.</p>`) + shown.map(h=>{
     if(h.program==='rota'){
       const a = activityOf(h);
       const icon = a && a.kind==='swim' ? '🏊' : '🏃';
@@ -1982,8 +2144,9 @@ function renderHistory(){
       const setsStr = (ex.sets||[]).map(s=> `${s.weight||'-'}kg×${s.reps||'-'}${s.done?' ✓':''}`).join(', ');
       return `<div class="histrow"><span>${escapeHtml(ex.name)}</span><span class="small">${setsStr}</span></div>`;
     }).join('');
-    const wk = h.program==='myfortnight' ? `Round ${h.week}` : `Wk ${h.week}`;
-    return `<div class="histitem"><div class="hh"><b>${h.date}</b><span>${h.programLabel} · ${wk}${h.deload?' (Deload)':''} · ${h.dayLabel}</span></div>${rows}</div>`;
+    const wk = isGymKit(h.program) ? `Round ${h.week}` : `Wk ${h.week}`;
+    const arch = isArchived(h.program) ? ' <span class="badge ss">archived</span>' : '';
+    return `<div class="histitem"><div class="hh"><b>${h.date}</b><span>${h.programLabel} · ${wk}${h.deload?' (Deload)':''} · ${h.dayLabel}${arch}</span></div>${rows}</div>`;
   }).join('');
 }
 
@@ -1993,6 +2156,8 @@ function renderSettings(){
   document.getElementById('setSheetsUrl').value = state.sheetsUrl||'';
   renderGymSettings();
   renderRotaSettings();
+  renderArchiveSettings();
+  const av=document.getElementById('appVersion'); if(av) av.textContent = 'App '+APP_VERSION;
 
   const syncedLabel = state.stateSyncedAt ? `Last synced: ${new Date(state.stateSyncedAt).toLocaleString()}` : 'Never synced yet';
   const nameHint = (state.sheetsUrl && !state.name) ? ' — set your name above too, programme-position sync needs it to find your row in Sheets.' : '';
@@ -2083,6 +2248,58 @@ function applyManualPosition(){
   if(weekPointer>=0){ state.programs[progId].seqIndex = weekPointer * PROGRAMS[progId].daysPerWeek + dayIdx; }
   saveState(); renderAll(); showTab('train');
 }
+/* ---- Archive: restore / re-archive, and the full snapshot (JSON) export + import ---- */
+function renderArchiveSettings(){
+  const el = document.getElementById('archiveSettings'); if(!el) return;
+  const counts = {}; history.forEach(h=>{ counts[h.program]=(counts[h.program]||0)+1; });
+  el.innerHTML = ARCHIVED_DEFAULT.map(id=>{
+    const on = !isArchived(id); const n = counts[id]||0;
+    return `<div class="archrow"><div><b>${escapeHtml(PROGRAMS[id].label)}</b><br><span class="small">${n} session${n===1?'':'s'} logged · ${on?'restored — in the programme picker':'archived'}</span></div>
+      ${on ? `<button class="secondary" onclick="archiveAgain('${id}')">Archive again</button>` : `<button class="primary" onclick="restoreProgram('${id}')">Restore</button>`}</div>`;
+  }).join('') + `<h4 style="margin:16px 0 6px">Backups</h4>
+    <p class="small">The Archive snapshot is one file with every session and your settings. Keep it somewhere safe; Import snapshot merges it back in (it never deletes anything).</p>
+    <button class="secondary" style="width:100%;margin:8px 0" onclick="archiveSnapshot()">Download archive snapshot</button>
+    <button class="secondary" style="width:100%" onclick="document.getElementById('snapFile').click()">Import snapshot…</button>
+    <p class="small" style="margin-top:10px">Also kept outside the app: the GitHub branch <b>archive-v3</b> (the app exactly as it was on 17 Dec 2026) and a Cloudflare deployment of that version. In your Google Sheet, duplicate the Sessions tab as “Sessions archive 2026-12” for a third copy.</p>`;
+}
+function restoreProgram(id){
+  if(!PROGRAMS[id]) return;
+  if(!state.restored.includes(id)) state.restored.push(id);
+  saveState(); renderAll(); showToast(`${PROGRAMS[id].label} restored — find it under Switch Programme.`);
+}
+function archiveAgain(id){
+  state.restored = state.restored.filter(x=>x!==id);
+  if(state.activeProgram===id) state.activeProgram='simple';
+  saveState(); renderAll(); showToast(`${PROGRAMS[id].label} archived.`);
+}
+function archiveSnapshot(){
+  const st = JSON.parse(JSON.stringify(state)); delete st.sheetsUrl;
+  const snap = {kind:'alex-training-archive', version:1, exportedAt:new Date().toISOString(), appVersion:APP_VERSION,
+    programmes: Object.keys(PROGRAMS).map(id=>({id, label:PROGRAMS[id].label, archived:isArchived(id)})), state:st, history};
+  const blob = new Blob([JSON.stringify(snap,null,2)], {type:'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `alex-training-archive-${todayStr()}.json`; a.click();
+  showToast('Archive snapshot downloaded.');
+}
+function snapshotFileChosen(input){
+  const f = input.files && input.files[0]; input.value=''; if(!f) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{
+    let snap; try{ snap = JSON.parse(rd.result); }catch(e){ showToast('That file isn\'t valid JSON.'); return; }
+    if(!snap || (snap.kind!=='alex-training-archive' && !(snap.state && Array.isArray(snap.history)))){ showToast('That doesn\'t look like an archive snapshot.'); return; }
+    const known = new Set(history.map(h=> h.sessionId || h.savedAt)); let added = 0;
+    (snap.history||[]).forEach(h=>{ const k = h.sessionId || h.savedAt; if(!known.has(k)){ history.push(h); known.add(k); added++; } });
+    history.sort((a,b)=> (b.savedAt||0)-(a.savedAt||0)); saveHistory();
+    let positions = false;
+    if(snap.state && snap.state.programs && confirm(`Merged ${added} session(s). Also restore programme positions for the archived programmes from this snapshot?`)){
+      ARCHIVED_DEFAULT.forEach(id=>{ if(snap.state.programs[id]) state.programs[id] = snap.state.programs[id]; });
+      if(snap.state.rota && snap.state.rota.counts) rotaState().counts = snap.state.rota.counts;
+      positions = true;
+    }
+    healState(state); saveState(); renderAll();
+    showToast(`Snapshot imported: ${added} new session(s)${positions?', positions restored':''}.`);
+  };
+  rd.readAsText(f);
+}
 function exportData(){
   const blob = new Blob([JSON.stringify({state, history}, null, 2)], {type:'application/json'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'alex-training-export.json'; a.click();
@@ -2094,7 +2311,8 @@ function clearAllData(){
     showToast('All local data cleared.');
   }
 }
-function dismissCautionBanner(){ state.cautionBannerDismissed = true; saveState(); document.getElementById('cautionBanner').style.display='none'; }
+function dismissCautionBanner(){ state.cautionBannerDismissed = todayStr();   // hides it for today only; it returns tomorrow
+  saveState(); document.getElementById('cautionBanner').style.display='none'; }
 
 /* ============ MY FORTNIGHT: ROTA, PLAN TAB, RUN/SWIM LOGGING ============
    A 14-day rota (5-2-2-5 co-parenting pattern) anchored on a Monday (state.rota.anchorDate = Monday of fortnight week 1).
@@ -2185,6 +2403,79 @@ const ROTA_BONUS = {
   swimming:{kind:'swim',dist:1500,when:'AM',note:'Bonus morning — a longer swim.',alt:{kind:'gym',gym:'U',when:'AM'}},
   gym:{kind:'gym',gym:'A',when:'AM',note:'Bonus morning — lower-biased session.',alt:{kind:'swim',dist:1000,when:'AM',easy:true}}
 };
+/* ---- Plan v2 (from 17 Dec 2026): a good week = 2 gym (Full Body A/B), 2 swims, 2 runs. Same 5-2-2-5 days, same index
+   convention as ROTA_TEMPLATES. Rules baked in: no back-to-back runs, no gym the day before a run, no Thursday swims,
+   child's days empty. Under pressure drop swims first, then the second run — never both gym sessions. ---- */
+const GYM_A_NOTE = 'Full Body A — squat-biased, ~40 min.';
+const GYM_B_NOTE = 'Full Body B — hip-biased, ~40 min.';
+const ROTA_TEMPLATES_V2 = {
+  balanced:[
+    _NA,
+    _D(_gym('A','PM',{note:GYM_A_NOTE})),
+    _D(_swim('PM',{cap:45})),
+    _D(_run('AM')),
+    _D(_gym('B','AM',{note:GYM_B_NOTE})),
+    _D(_swim('Any',{maybe:true,note:SWIM_MAYBE})),
+    _D(_run('AM')),
+    _D(_gym('A','AM',{note:GYM_A_NOTE})),
+    _NA,
+    _D(_swim('PM',{cap:45})),
+    _D(_run('AM',{treadmill:true})),
+    _D(_gym('B','AM',{note:GYM_B_NOTE})),
+    _NA, _NA
+  ],
+  running:[
+    _NA,
+    _D(_run('PM')),
+    _D(_swim('PM',{cap:45,easy:true})),
+    _D(_run('AM'), _gym('A','PM',{note:GYM_A_NOTE+' Do it after the run, later in the day.'})),
+    _REST,
+    _D(_run('Any')),
+    _D(_gym('B','Any',{note:GYM_B_NOTE})),
+    _D(_swim('AM',{easy:true})),
+    _NA,
+    _D(_swim('PM',{cap:45,easy:true})),
+    _D(_run('AM',{treadmill:true})),
+    _D(_gym('A','AM',{note:GYM_A_NOTE})),
+    _NA, _NA
+  ],
+  swimming:[
+    _NA,
+    _D(_swim('PM',{easy:true,note:'Technique / easy.'})),
+    _D(_swim('PM',{cap:45})),
+    _D(_run('AM')),
+    _D(_gym('A','AM',{note:GYM_A_NOTE})),
+    _D(_swim('Any',{maybe:true,note:SWIM_MAYBE})),
+    _D(_gym('B','AM',{note:GYM_B_NOTE})),
+    _D(_swim('AM',{dist:1500,note:'Longer swim if you have the time.'})),
+    _NA,
+    _D(_swim('PM',{cap:45})),
+    _D(_run('AM',{treadmill:true})),
+    _D(_gym('A','AM',{note:GYM_A_NOTE})),
+    _NA, _NA
+  ],
+  gym:[
+    _NA,
+    _D(_gym('A','PM',{note:GYM_A_NOTE})),
+    _D(_swim('PM',{cap:45,easy:true,note:'Recovery swim.'})),
+    _D(_gym('B','AM',{note:GYM_B_NOTE})),
+    _REST,
+    _D(_swim('Any',{maybe:true,easy:true,note:SWIM_MAYBE})),
+    _D(_run('AM')),
+    _D(_gym('A','AM',{note:GYM_A_NOTE})),
+    _NA,
+    _D(_swim('PM',{cap:45,easy:true,note:'Recovery swim.'})),
+    _D(_run('AM',{treadmill:true})),
+    _D(_gym('B','AM',{note:GYM_B_NOTE})),
+    _NA, _NA
+  ]
+};
+const ROTA_BLURB_V2 = {
+  balanced:'A good week: 2 gym (Full Body A/B), 2 swims, 2 runs. Gym days are never the day before a run, and there is no Thursday swim.',
+  running:'Up to 3 runs in the first week (never back-to-back), 2 gym sessions across the fortnight\'s busy stretches, swims kept easy.',
+  swimming:'Every pool slot used, one run a week to keep C25K ticking, and 3 Full Body sessions across the fortnight.',
+  gym:'Both gym sessions every week, swims as recovery and one run when it fits.'
+};
 /* NHS Couch to 5K (nhs.uk/better-health/get-active/get-running-with-couch-to-5k). Every run: 5 min warm-up walk + 5 min cool-down walk. */
 const C25K = [
   {w:1, runs:['Alternate 60 s jog / 90 s walk for 20 min.','Alternate 60 s jog / 90 s walk for 20 min.','Alternate 60 s jog / 90 s walk for 20 min.']},
@@ -2197,18 +2488,24 @@ const C25K = [
   {w:8, runs:Array(3).fill('Run 28 min non-stop.')},
   {w:9, runs:Array(3).fill('Run 30 min non-stop — that\'s your 5K.')}
 ];
-const ROTA_DEFAULT = {focus:'balanced', anchorDate:'2026-11-09', c25k:{week:2, run:3, done:false}, counts:{A:0,B:0,C:0,U:0}, done:{}, extras:{}, bonusDates:{'2026-11-09':true}};
+const ROTA_DEFAULT = {focus:'balanced', anchorDate:'2026-11-09', c25k:{week:2, run:3, done:false}, counts:{A:0,B:0,C:0,U:0}, counts2:{A:0,B:0}, done:{}, extras:{}, bonusDates:{'2026-11-09':true}};
 
 function rotaState(){
   const def = JSON.parse(JSON.stringify(ROTA_DEFAULT));
   if(!state.rota || typeof state.rota!=='object') state.rota = def;
   const r = state.rota;
   Object.keys(def).forEach(k=>{ if(r[k]===undefined || r[k]===null) r[k]=def[k]; });
-  ['c25k','counts','done','extras','bonusDates'].forEach(k=>{ if(typeof r[k]!=='object') r[k]=def[k]; });
+  ['c25k','counts','counts2','done','extras','bonusDates'].forEach(k=>{ if(typeof r[k]!=='object') r[k]=def[k]; });
   FG_TYPES.forEach(t=>{ if(typeof r.counts[t]!=='number') r.counts[t]=0; });
+  S2_TYPES.forEach(t=>{ if(typeof r.counts2[t]!=='number') r.counts2[t]=0; });
   if(!ROTA_TEMPLATES[r.focus]) r.focus='balanced';
+  // plan version: 2 = new 2 gym / 2 swim / 2 run plan from v2From on; 1 = always the old 4-type plan. Default switch date = first use.
+  if(r.tplVersion!==1 && r.tplVersion!==2) r.tplVersion=2;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(r.v2From||'')){ r.v2From = todayStr(); try{ localStorage.setItem(LS_STATE, JSON.stringify(state)); }catch(e){} }   // fix the switch date now, so it can't drift between visits
   return r;
 }
+function useV2(dateStr){ const r=rotaState(); return r.tplVersion===2 && String(dateStr) >= r.v2From; }
+function progForDate(dateStr){ return useV2(dateStr) ? 'simple' : 'myfortnight'; }
 /* ---- date helpers (day numbers = days since 1970-01-01, timezone-free) ---- */
 function parseD(s){ const p=String(s).split('-').map(Number); return Date.UTC(p[0],p[1]-1,p[2])/86400000; }
 function fmtD(n){ return new Date(n*86400000).toISOString().slice(0,10); }
@@ -2222,10 +2519,12 @@ function rotaDayIdx(dateStr){ const r=rotaState(); return (((parseD(dateStr)-par
 /* ---- plan for a date ---- */
 function planForDate(dateStr){
   const r = rotaState(); const idx = rotaDayIdx(dateStr);
-  const day = ROTA_TEMPLATES[r.focus][idx];
+  const prog = progForDate(dateStr);
+  const day = (prog==='simple' ? ROTA_TEMPLATES_V2 : ROTA_TEMPLATES)[r.focus][idx];
   const items = day.items.map(x=>Object.assign({},x));
   if(r.bonusDates[dateStr]){ const b = ROTA_BONUS[r.focus]||ROTA_BONUS.balanced; items.unshift(Object.assign({},b,{extra:true,bonus:true})); }
   (r.extras[dateStr]||[]).forEach(x=> items.push(Object.assign({},x,{extra:true})));
+  items.forEach(it=>{ if(it.kind==='gym' && !GYM_KITS[it.prog]) it.prog = prog; });
   const seen = {};
   items.forEach(it=>{ const k=`${it.kind}${it.gym||''}`; seen[k]=(seen[k]||0); it.key=`${dateStr}|${k}|${seen[k]++}`; });
   return {date:dateStr, idx, week: idx<7?1:2, na:!!day.na, items};
@@ -2235,6 +2534,7 @@ function markDone(kind, gym, date, sid){
   const r = rotaState();
   const match = x=> x.kind===kind && (kind!=='gym' || x.gym===gym);
   let it = planForDate(date).items.find(x=> match(x) && !r.done[x.key]);
+  if(!it && kind==='gym') it = planForDate(date).items.find(x=> x.kind==='gym' && !r.done[x.key]);   // did the other session than planned: still counts
   if(!it){
     (r.extras[date] = r.extras[date]||[]).push(Object.assign({kind,when:'Any'}, kind==='gym'?{gym}:{}));
     it = planForDate(date).items.filter(match).pop();
@@ -2263,36 +2563,46 @@ function c25kAdvance(){
   if(c.run<3) c.run++; else if(c.week<9){ c.week++; c.run=1; } else c.done=true;
 }
 
-/* ---- gym integration ---- */
-function setFortnightPos(type){
-  const r=rotaState(); const ti=FG_TYPES.indexOf(type); if(ti<0) return;
-  state.programs.myfortnight.seqIndex = ((r.counts[type]||0) % FG_LADDER.length) * FG_TYPES.length + ti;
+/* ---- gym integration (works for both gym programmes: 'simple' = Full Body A/B, 'myfortnight' = old A/B/C/U) ---- */
+function countsFor(prog){ return rotaState()[GYM_KITS[prog].countsKey]; }
+function setGymPos(prog, type){
+  const kit=GYM_KITS[prog]; const ti=kit.types.indexOf(type); if(ti<0) return;
+  state.programs[prog].seqIndex = ((countsFor(prog)[type]||0) % kit.ladder.length) * kit.types.length + ti;
 }
-function nextDueGymType(){
-  const r=rotaState(); const t0=parseD(todayStr());
+function nextDueGym(prog){
+  const r=rotaState(); const t0=parseD(todayStr()); const kit=GYM_KITS[prog];
+  if(prog==='simple'){
+    // Two alternating sessions: do whichever has been done fewer times; on a tie, the one you did NOT do last.
+    const c=countsFor(prog); const [a,b]=kit.types;
+    if((c[a]||0)!==(c[b]||0)) return (c[a]||0)<(c[b]||0) ? a : b;
+    const last = history.find(h=>h.program===prog);
+    return last ? kit.types[(last.dayIndex+1)%kit.types.length] : a;
+  }
   for(let i=0;i<14;i++){
-    const p=planForDate(fmtD(t0+i)); const it=p.items.find(x=>x.kind==='gym' && !r.done[x.key]);
+    const p=planForDate(fmtD(t0+i)); const it=p.items.find(x=>x.kind==='gym' && x.prog===prog && !r.done[x.key]);
     if(it) return it.gym;
   }
-  return FG_TYPES.slice().sort((a,b)=>(r.counts[a]||0)-(r.counts[b]||0))[0];
+  const c=countsFor(prog);
+  return kit.types.slice().sort((a,b)=>(c[a]||0)-(c[b]||0))[0];
 }
-function startGymSession(type){
+function startGymSession(type, prog){
   closeModal();
-  setFortnightPos(type);
-  state.activeProgram='myfortnight'; saveState();
+  prog = GYM_KITS[prog] ? prog : progForDate(todayStr());
+  setGymPos(prog, type);
+  state.activeProgram=prog; saveState();
   showTab('train'); renderAll();
 }
-function fortnightGymType(){ return FG_TYPES[getPos('myfortnight').dayIdx]; }
-// called by saveSession() when the active programme is myfortnight
-function afterFortnightGymSave(record){
-  const r=rotaState(); const type = FG_TYPES[record.dayIndex];
-  r.counts[type] = record.week;                        // record.week = the round just completed (1-based)
+function gymTypeOf(prog){ return GYM_KITS[prog].types[getPos(prog).dayIdx]; }
+// called by saveSession() when the active programme is a gym kit
+function afterGymSave(record){
+  const prog=record.program; const kit=GYM_KITS[prog]; const type = kit.types[record.dayIndex];
+  countsFor(prog)[type] = record.week;                  // record.week = the round just completed (1-based)
   markDone('gym', type, record.date, record.sessionId);
-  setFortnightPos(nextDueGymType());
+  setGymPos(prog, nextDueGym(prog));
 }
-function fortnightToast(){
-  const type=fortnightGymType(); const r=rotaState();
-  return `Session saved! Next due: ${FG_LABELS[type]} (round ${((r.counts[type]||0)%FG_LADDER.length)+1}).`;
+function gymToast(prog){
+  const kit=GYM_KITS[prog]; const type=gymTypeOf(prog);
+  return `Session saved! Next due: ${kit.labels[type]} (round ${((countsFor(prog)[type]||0)%kit.ladder.length)+1}).`;
 }
 
 /* ---- formatting ---- */
@@ -2378,7 +2688,8 @@ const KIND_ICON = {run:'🏃', swim:'🏊', gym:'🏋️'};
 function itemTitle(it){
   if(it.kind==='run'){ const nx=c25kNext(); return nx ? `Run — C25K ${nx.label}` : 'Run — free run'; }
   if(it.kind==='swim') return `Swim ${it.dist||1000} m${it.easy?' (easy)':''}`;
-  return FG_LABELS[it.gym] || `Gym ${it.gym}`;
+  const kit = GYM_KITS[it.prog] || GYM_KITS.myfortnight;
+  return kit.labels[it.gym] || `Gym ${it.gym}`;
 }
 function itemSub(it){
   const bits=[];
@@ -2390,12 +2701,12 @@ function itemSub(it){
   if(it.bonus) bits.push('bonus slot');
   let s = bits.join(' · ');
   if(it.kind==='run'){ const nx=c25kNext(); if(nx) s += (s?' — ':'') + nx.text; }
-  if(it.kind==='gym'){ const t=it.gym; const rd=((rotaState().counts[t]||0)%FG_LADDER.length); s += (s?' · ':'') + `round ${rd+1}${FG_LADDER[rd].deload?' (deload)':''}`; }
+  if(it.kind==='gym'){ const kp=GYM_KITS[it.prog]?it.prog:'myfortnight'; const kit=GYM_KITS[kp]; const rd=((countsFor(kp)[it.gym]||0)%kit.ladder.length); s += (s?' · ':'') + `round ${rd+1}${kit.ladder[rd].deload?' (deload)':''}`; }
   return s;
 }
 function slotHtml(it, date, interactive){
   const st = itemState(it);
-  const act = it.kind==='run' ? `logModal('run','${date}')` : it.kind==='swim' ? `logModal('swim','${date}')` : `startGymSession('${it.gym}')`;
+  const act = it.kind==='run' ? `logModal('run','${date}')` : it.kind==='swim' ? `logModal('swim','${date}')` : `startGymSession('${it.gym}','${it.prog||''}')`;
   const lbl = it.kind==='run' ? 'Log run' : it.kind==='swim' ? 'Log swim' : 'Start';
   let right = '';
   if(st==='done') right = `<span class="small" style="color:var(--green)">✓ Done</span>`;
@@ -2419,7 +2730,7 @@ function fortnightTally(){
 function renderPlan(){
   const r=rotaState(); const today=todayStr(); const p=planForDate(today);
   let h='';
-  h += `<div class="card"><h3>Focus</h3><div class="focusrow">${ROTA_FOCUS.map(f=>`<button class="gymchip ${r.focus===f.id?'on':''}" onclick="setRotaFocus('${f.id}')">${f.label}</button>`).join('')}</div><p class="small">${escapeHtml(ROTA_BLURB[r.focus])}</p></div>`;
+  h += `<div class="card"><h3>Focus</h3><div class="focusrow">${ROTA_FOCUS.map(f=>`<button class="gymchip ${r.focus===f.id?'on':''}" onclick="setRotaFocus('${f.id}')">${f.label}</button>`).join('')}</div><p class="small">${escapeHtml((useV2(today)?ROTA_BLURB_V2:ROTA_BLURB)[r.focus])}</p></div>`;
   h += `<div class="card"><div class="sess-head"><div class="pos">Today · ${prettyDate(today)}</div><div class="lbl">Fortnight week ${p.week}</div></div>`;
   if(p.items.length){ h += p.items.map(it=>slotHtml(it,today,true)).join(''); }
   else h += `<p class="small" style="margin:10px 0">${p.na?'No training slot today — rest, or add an extra session below if time opens up.':'Rest day. Nothing planned.'}</p>`;
@@ -2464,13 +2775,14 @@ function openDay(date){
   document.getElementById('modalOverlay').classList.add('show');
 }
 function openAddExtra(date){
-  const opts = [['run',null,'🏃 Run'],['swim',null,'🏊 Swim']].concat(FG_TYPES.map(t=>['gym',t,'🏋️ '+FG_LABELS[t]]));
+  const kit = GYM_KITS[progForDate(date)];
+  const opts = [['run',null,'🏃 Run'],['swim',null,'🏊 Swim']].concat(kit.types.map(t=>['gym',t,'🏋️ '+kit.labels[t]]));
   document.getElementById('modalBody').innerHTML = `<button class="close" onclick="closeModal()">✕</button><h3>Add an extra session</h3><p class="small">${prettyDate(date)} — it's added to the day, then logged like any other slot.</p>`
     + opts.map(o=>`<div class="subbox" style="cursor:pointer" onclick="addExtra('${date}','${o[0]}','${o[1]||''}')">${o[2]}</div>`).join('');
   document.getElementById('modalOverlay').classList.add('show');
 }
 function addExtra(date, kind, gym){
-  const r=rotaState(); (r.extras[date]=r.extras[date]||[]).push(Object.assign({kind,when:'Any'}, kind==='gym'?{gym}:{}, kind==='swim'?{dist:1000}:{}));
+  const r=rotaState(); (r.extras[date]=r.extras[date]||[]).push(Object.assign({kind,when:'Any'}, kind==='gym'?{gym,prog:progForDate(date)}:{}, kind==='swim'?{dist:1000}:{}));
   saveState(); closeModal(); renderPlan(); showToast('Extra session added.');
 }
 function setRotaFocus(f){ if(!ROTA_TEMPLATES[f]) return; rotaState().focus=f; saveState(); renderPlan(); if(document.getElementById('page-settings').classList.contains('active')) renderRotaSettings(); showToast(`Focus: ${ROTA_FOCUS.find(x=>x.id===f).label}.`); }
@@ -2482,8 +2794,13 @@ function renderRotaSettings(){
     <div class="field"><label>Monday that starts fortnight week 1</label><input class="inp" type="date" value="${r.anchorDate}" onchange="setRotaAnchor(this.value)"><p class="small" style="margin-top:6px">Week 1 = Tue–Sun with the child away; week 2 = Mon, Wed, Thu, Fri. Move this by 14 days each time if the rota drifts.</p></div>
     <div class="field"><label>Couch to 5K — next run</label><div style="display:flex;gap:8px"><select class="progselect" style="margin:0" id="c25kWeek" onchange="setC25kPos()">${C25K.map(c=>`<option value="${c.w}" ${(!r.c25k.done&&r.c25k.week===c.w)?'selected':''}>Week ${c.w}</option>`).join('')}<option value="done" ${r.c25k.done?'selected':''}>Finished</option></select>
       <select class="progselect" style="margin:0" id="c25kRun" onchange="setC25kPos()">${[1,2,3].map(n=>`<option value="${n}" ${r.c25k.run===n?'selected':''}>Run ${n}</option>`).join('')}</select></div></div>
-    <div class="field"><label>Gym rounds completed (progression per session type — 8-step cycle with deloads on 4 and 8)</label><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${FG_TYPES.map(t=>`<div><span class="small">Gym ${t}</span><input class="inp" type="number" min="0" max="99" value="${r.counts[t]||0}" onchange="setRoundCount('${t}',this.value)"></div>`).join('')}</div></div>`;
+    <div class="field"><label>Plan version</label><select class="progselect" style="margin-bottom:0" onchange="setPlanVersion(this.value)"><option value="2" ${r.tplVersion===2?'selected':''}>2 gym · 2 swim · 2 run (Full Body A/B)</option><option value="1" ${r.tplVersion===1?'selected':''}>Previous plan (gym A/B/C/U) — archived</option></select></div>
+    <div class="field"><label>New plan starts on</label><input class="inp" type="date" value="${r.v2From}" onchange="setPlanFrom(this.value)"><p class="small" style="margin-top:6px">Days before this date keep showing the previous plan, so nothing already ticked off changes.</p></div>
+    <div class="field"><label>Full Body rounds completed (6-round cycle per session: intro, three RPE 8 rounds, a push round, then a deload)</label><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">${S2_TYPES.map(t=>`<div><span class="small">Full Body ${t}</span><input class="inp" type="number" min="0" max="99" value="${r.counts2[t]||0}" onchange="setRoundCount('simple','${t}',this.value)"></div>`).join('')}</div></div>
+    <details style="margin-top:6px"><summary class="small" style="cursor:pointer">Archived: old gym A/B/C/U round counters</summary><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px">${FG_TYPES.map(t=>`<div><span class="small">Gym ${t}</span><input class="inp" type="number" min="0" max="99" value="${r.counts[t]||0}" onchange="setRoundCount('myfortnight','${t}',this.value)"></div>`).join('')}</div></details>`;
 }
+function setPlanVersion(v){ rotaState().tplVersion = (v==='1'?1:2); saveState(); renderPlan(); renderRotaSettings(); renderTrain(); showToast(v==='1'?'Previous plan restored.':'New 2-session plan on.'); }
+function setPlanFrom(v){ if(!/^\d{4}-\d{2}-\d{2}$/.test(v)) return; rotaState().v2From=v; saveState(); renderPlan(); showToast('New plan start date updated.'); }
 function setRotaAnchor(v){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
   if(dowOf(parseD(v))!==1){ showToast('That date isn\'t a Monday — pick the Monday that starts week 1.'); renderRotaSettings(); return; }
@@ -2494,7 +2811,11 @@ function setC25kPos(){
   if(w==='done'){ r.c25k={week:9,run:3,done:true}; } else { r.c25k={week:parseInt(w),run,done:false}; }
   saveState(); renderPlan();
 }
-function setRoundCount(t,v){ const n=Math.max(0,Math.min(99,parseInt(v)||0)); rotaState().counts[t]=n; saveState(); renderTrain(); renderPlan(); }
+function setRoundCount(prog,t,v){
+  const n=Math.max(0,Math.min(99,parseInt(v)||0)); countsFor(prog)[t]=n;
+  if(state.activeProgram===prog) setGymPos(prog, gymTypeOf(prog));
+  saveState(); renderTrain(); renderPlan();
+}
 
 /* ---- Garmin Connect CSV import (Activities > Export CSV) ----
    Imports Running / Treadmill Running (km) and Pool/Open Water Swim (metres). Other activity types (e.g. "Other" physio
