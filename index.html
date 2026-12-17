@@ -37,6 +37,7 @@ header.top{position:sticky; top:0; z-index:20; background:rgba(15,17,21,.92); ba
 .badge{display:inline-flex; align-items:center; gap:3px; font-size:10.5px; padding:2px 6px; border-radius:6px; margin-left:6px; vertical-align:middle;}
 .badge.caution{background:rgba(245,166,35,.18); color:var(--amber); border:1px solid rgba(245,166,35,.4);}
 .badge{white-space:nowrap;}
+body.nocardio .tabs button[data-tab="plan"], body.nocardio .cardio-only{display:none !important;}
 .badge.ss{background:rgba(79,168,255,.15); color:var(--accent); border:1px solid rgba(79,168,255,.35);}
 .badge.ok{background:rgba(62,207,142,.15); color:var(--green); border:1px solid rgba(62,207,142,.4);}
 .badge.warn{background:rgba(245,166,35,.18); color:var(--amber); border:1px solid rgba(245,166,35,.4);}
@@ -179,8 +180,8 @@ a{color:var(--accent);}
     <h2>Progress</h2>
     <div class="card"><h3>Consistency</h3><div id="consistency"></div></div>
     <div class="card"><h3>🏋️ Strength</h3><div id="strengthProgress"></div></div>
-    <div class="card"><h3>🏊 Swimming</h3><div id="swimProgress"></div></div>
-    <div class="card"><h3>🏃 Running</h3><div id="runProgress"></div></div>
+    <div class="card cardio-only"><h3>🏊 Swimming</h3><div id="swimProgress"></div></div>
+    <div class="card cardio-only"><h3>🏃 Running</h3><div id="runProgress"></div></div>
     <div class="card">
       <h3>This week's volume</h3>
       <p class="small" id="bandText">Sets logged this week per muscle group. Grouping is approximate — for general tracking, not exact science.</p>
@@ -212,6 +213,13 @@ a{color:var(--accent);}
     </div>
 
     <div class="card">
+      <div class="toggle-row" style="border-top:none">
+        <div><div>Runs, swims &amp; weekly plan</div><div class="small">Off = the app is just your two gym sessions. Turn on to bring back the Plan tab, run/swim logging, Garmin import and the run/swim charts. Your run and swim data is never deleted either way.</div></div>
+        <div class="switch" id="cardioSwitch" onclick="toggleCardio()"><div class="knob"></div></div>
+      </div>
+    </div>
+
+    <div class="card cardio-only">
       <h3>Fortnight planner</h3>
       <p class="small">Drives the Plan tab: focus, plan version, where you are in the 5-2-2-5 rota, Couch to 5K progress and gym round counters.</p>
       <div id="rotaSettings"></div>
@@ -1104,10 +1112,12 @@ function buildFortnightGymBlocks(){
    (Hack Squat, Leg Press, Hip Thrust Machine, calf raise), supersets to keep each session under 45 minutes.
    A = squat-biased, B = hip-biased. Rows with ss:'a' / ss:'b' are supersetted (rest only after the pair).
    Progression is per session TYPE on a 6-round ladder (see S2_LADDER), counted by sessions done, not calendar. */
-const S2_TYPES = ["A","B"];
-const S2_SHORT = {A:'squat', B:'hip'};
-const S2_LABELS = {A:"Full Body A — squat-biased (~40 min)", B:"Full Body B — hip-biased (~40 min)"};
+const S2_TYPES = ["A","B","C","D"];          // one fortnight = A1, B1, A2, B2 (= one "round")
+const S2_SHORT = {A:'squat', B:'hip', C:'squat', D:'hip'};
+const S2_CHIP = {A:'A1 · squat', B:'B1 · hip', C:'A2 · squat', D:'B2 · hip'};
+const S2_LABELS = {A:"Full Body A1 — squat-biased (~40 min)", B:"Full Body B1 — hip-biased (~40 min)", C:"Full Body A2 — squat-biased, week 2 (~40 min)", D:"Full Body B2 — hip-biased, week 2 (~40 min)"};
 // [name, baseSets, reps, rest (min, after the set or after the pair), superset side, main lift?]
+// Week 2 (A2/B2) keeps every main lift identical to week 1 (so weights progress every week) and only rotates the paired accessories.
 const S2_BASE = {
   A: [["Hack Squat",3,"8-10","2",null,true],
       ["Chest-Supported Machine Press",3,"10-12","0","a"],["Chest-Supported T-Bar Row",3,"10-12","1.5","b"],
@@ -1116,7 +1126,15 @@ const S2_BASE = {
   B: [["Hip Thrust Machine",3,"10-12","2",null,true],
       ["Machine Incline Chest Press",3,"8-10","0","a"],["Neutral-Grip Pulldown",3,"10-12","1.5","b"],
       ["Leg Press",3,"12-15","0","a"],["Single Dead Bug",3,"8","1.5","b"],
-      ["Lever Shoulder Press",2,"10-12","0","a"],["Cable Curl",2,"12-15","1","b"]]
+      ["Lever Shoulder Press",2,"10-12","0","a"],["Cable Curl",2,"12-15","1","b"]],
+  C: [["Hack Squat",3,"8-10","2",null,true],
+      ["Chest-Supported Machine Press",3,"10-12","0","a"],["Chest-Supported Neutral Row",3,"10-12","1.5","b"],
+      ["Seated Leg Curl",3,"12-15","0","a"],["Seated Calf Raise",3,"12-15","1.25","b"],
+      ["Cable Lateral Raise",2,"12-15","0","a"],["Single-Arm Rope Tricep Extension",2,"12-15","1","b"]],
+  D: [["Hip Thrust Machine",3,"10-12","2",null,true],
+      ["Machine Incline Chest Press",3,"8-10","0","a"],["Lat Pulldown",3,"10-12","1.5","b"],
+      ["Leg Press",3,"12-15","0","a"],["Single Dead Bug",3,"8","1.5","b"],
+      ["Lever Shoulder Press",2,"10-12","0","a"],["Single-Arm Cable Curl",2,"12-15","1","b"]]
 };
 // R1 intro (one set fewer, RPE 7) -> R2-R4 (RPE 8) -> R5 push (main lifts RPE 9) -> R6 deload (2 sets, RPE 6) -> repeat
 const S2_LADDER = [
@@ -1141,7 +1159,7 @@ function buildSimpleBlocks(){
 // Gym "kits": the programmes driven by the fortnight rota (types, labels, progression ladder, where round counts live).
 const GYM_KITS = {
   myfortnight:{types:FG_TYPES, labels:FG_LABELS, short:FG_SHORT, ladder:FG_LADDER, countsKey:'counts'},
-  simple:{types:S2_TYPES, labels:S2_LABELS, short:S2_SHORT, ladder:S2_LADDER, countsKey:'counts2'}
+  simple:{types:S2_TYPES, labels:S2_LABELS, short:S2_SHORT, chip:S2_CHIP, ladder:S2_LADDER, countsKey:'counts2'}
 };
 function isGymKit(id){ return !!GYM_KITS[id]; }
 
@@ -1227,9 +1245,9 @@ myfortnight: { id:"myfortnight", label:"My Fortnight (gym A/B/C/U)", family:"min
   deloadTagText:"Deload round — 2 sets per lift at a gentle RPE 6. Bank some recovery before the next push.",
   daysPerWeek:4, dayLabels: FG_TYPES.map(t=>FG_LABELS[t]),
   blocks: buildFortnightGymBlocks() },
-simple: { id:"simple", label:"Full Body A/B (45 min)", family:"mine", finite:false, bakedRpe:true, timed:true, band:[6,10],
+simple: { id:"simple", label:"Full Body 2-week cycle (45 min)", family:"mine", finite:false, bakedRpe:true, timed:true, band:[6,10], lenLabel:"4 sessions per 2-week cycle",
   deloadTagText:"Deload round — 2 sets per lift at a gentle RPE 6. Bank some recovery, then the cycle starts again.",
-  daysPerWeek:2, dayLabels: S2_TYPES.map(t=>S2_LABELS[t]),
+  daysPerWeek:4, dayLabels: S2_TYPES.map(t=>S2_LABELS[t]),
   blocks: buildSimpleBlocks() }
 };
 
@@ -1237,7 +1255,7 @@ simple: { id:"simple", label:"Full Body A/B (45 min)", family:"mine", finite:fal
    Everything built before the 2-session plan is "archived": hidden from the programme picker, but never deleted.
    Settings -> Archived programmes has a Restore button for each (state.restored lists the ones brought back).
    Progress, history and drafts for archived programmes stay in state/history exactly as they were. */
-const APP_VERSION = "v4 · 2-session plan · 17 Dec 2026";
+const APP_VERSION = "v4.1 · 4-session fortnight · 17 Dec 2026";
 const ARCHIVED_DEFAULT = ["fullbody","upperlower","split","rp","jsa3","jsa4","hfFullBody","ppl","myfortnight"];
 function isArchived(id){ return ARCHIVED_DEFAULT.includes(id) && !((state.restored)||[]).includes(id); }
 
@@ -1407,7 +1425,7 @@ function setGym(id){
 const LS_STATE = "actraining_state_v2";
 const LS_HIST = "actraining_history_v2";
 const DEFAULT_STATE = {
-  name:"", sheetsUrl:"", activeProgram:"simple", restored:[], migratedV4:true, cautionOn:true, cautionBannerDismissed:false, jsaHistorySeeded:false, physioRotationIndex:0, stateSyncedAt:0,
+  name:"", sheetsUrl:"", activeProgram:"simple", restored:[], showCardio:false, migratedV4:true, cautionOn:true, cautionBannerDismissed:false, jsaHistorySeeded:false, physioRotationIndex:0, stateSyncedAt:0,
   // Gym profiles (equipment-aware swaps). Until real equipment lists are entered, every gym starts with
   // everything ticked (except hip thrust machine), so nothing is swapped for equipment reasons.
   gyms: { A:{name:"Gym A", equipment:defaultGymEquipment()}, B:{name:"Gym B", equipment:defaultGymEquipment()} },
@@ -1432,7 +1450,7 @@ const DEFAULT_STATE = {
     simple:{seqIndex:0, deload:false, draft:{}}
   },
   // My Fortnight rota (see ROTA_DEFAULT / rotaState() in the MY FORTNIGHT module)
-  rota: {focus:'balanced', anchorDate:'2026-11-09', c25k:{week:2, run:3, done:false}, counts:{A:0,B:0,C:0,U:0}, counts2:{A:0,B:0}, done:{}, extras:{}, bonusDates:{'2026-11-09':true}}
+  rota: {focus:'balanced', anchorDate:'2026-11-09', c25k:{week:2, run:3, done:false}, counts:{A:0,B:0,C:0,U:0}, counts2:{A:0,B:0,C:0,D:0}, done:{}, extras:{}, bonusDates:{'2026-11-09':true}}
 };
 
 /* ============ PROGRAMME FAMILIES (for the picker modal) ============ */
@@ -1532,6 +1550,11 @@ let history = loadHistory();
 
 // Makes any state (old local copy, or one pulled from Sheets by an older app version) safe for this version:
 // every programme has a slot, `restored` exists, and (once) the app moves to the new 2-session programme.
+// The simple programme moved from 2 session types to a 4-session fortnight: re-point its position once.
+function fixSimplePos(){
+  const st = state.programs.simple;
+  if(st.layout!==4){ st.layout=4; setGymPos('simple', nextDueGym('simple')); }
+}
 function healState(s){
   if(!s.programs || typeof s.programs!=='object') s.programs={};
   Object.keys(PROGRAMS).forEach(id=>{
@@ -1540,6 +1563,7 @@ function healState(s){
     if(typeof s.programs[id].seqIndex!=='number') s.programs[id].seqIndex=0;
   });
   if(!Array.isArray(s.restored)) s.restored=[];
+  if(typeof s.showCardio!=='boolean') s.showCardio=false;
   if(!PROGRAMS[s.activeProgram]) s.activeProgram='simple';
   if(!s.migratedV4){ s.migratedV4=true; s.activeProgram='simple'; }
   return s;
@@ -1619,7 +1643,7 @@ function openProgramPicker(isCompletion, completedLabel){
       if(isArchived(pid) && pid!==state.activeProgram) return;
       const p = PROGRAMS[pid];
       const isActive = pid===state.activeProgram;
-      const lenLabel = p.finite ? `${p.totalWeeks} weeks · ${p.daysPerWeek}x/week` : `Ongoing · ${p.daysPerWeek}x/week`;
+      const lenLabel = p.lenLabel ? `Ongoing · ${p.lenLabel}` : (p.finite ? `${p.totalWeeks} weeks · ${p.daysPerWeek}x/week` : `Ongoing · ${p.daysPerWeek}x/week`);
       html += `<div class="subbox" style="cursor:pointer; ${isActive?'border-color:var(--accent2);':''}" onclick="switchProgram('${pid}')">
         <b>${escapeHtml(p.label)}</b>${isActive?' <span class="small">(current)</span>':''}<br>
         <span class="small">${lenLabel}</span>
@@ -1683,7 +1707,7 @@ function renderTrain(){
   const gymId = currentGymId();
   let html = '';
   if(isArchived(progId)){
-    html += `<div class="archnote"><b>${escapeHtml(prog.label)}</b> is archived — your history and progress in it are kept. <div style="display:flex;gap:8px;margin-top:8px"><button class="secondary" style="flex:1" onclick="restoreProgram('${progId}')">Restore it</button><button class="primary" style="flex:1" onclick="switchProgram('simple')">Use Full Body A/B</button></div></div>`;
+    html += `<div class="archnote"><b>${escapeHtml(prog.label)}</b> is archived — your history and progress in it are kept. <div style="display:flex;gap:8px;margin-top:8px"><button class="secondary" style="flex:1" onclick="restoreProgram('${progId}')">Restore it</button><button class="primary" style="flex:1" onclick="switchProgram('simple')">Use Full Body cycle</button></div></div>`;
   }
   if(gymsConfigured()){
     html += `<div class="gymbar"><span class="small">Gym today:</span>
@@ -1691,7 +1715,7 @@ function renderTrain(){
     <button class="gymchip ${gymId?'':'on'}" onclick="setGym(null)">Not set</button></div>`;
   }
   if(kit){
-    html += `<div class="gymbar"><span class="small">Session:</span>${kit.types.map(t=>`<button class="gymchip ${t===kit.types[dayIdx]?'on':''}" onclick="startGymSession('${t}','${progId}')" title="${escapeHtml(kit.labels[t])}">${t} · ${kit.short[t]}</button>`).join('')}</div>`;
+    html += `<div class="gymbar"><span class="small">Session:</span>${kit.types.map(t=>`<button class="gymchip ${t===kit.types[dayIdx]?'on':''}" onclick="startGymSession('${t}','${progId}')" title="${escapeHtml(kit.labels[t])}">${kit.chip?kit.chip[t]:(t+' · '+kit.short[t])}</button>`).join('')}</div>`;
   }
   const estMin = prog.timed ? estimateSessionMinutes(dayExercises) : null;
   html += `<div class="card">
@@ -1796,8 +1820,9 @@ function plateBreakdown(totalKg){
 }
 
 function findPrevWeights(progId, dayIdx, exi, exName){
+  const byName = progId==='simple';   // week-1 and week-2 sessions share their main lifts: compare by lift, not by slot
   // look through history for this program+day+exercise across the two most recent distinct weeks
-  const entries = history.filter(h=> h.program===progId && h.dayIndex===dayIdx && h.exercises && h.exercises[exi] && (h.exercises[exi].name===exName || h.exercises[exi].swappedFrom===exName));
+  const entries = byName ? [] : history.filter(h=> h.program===progId && h.dayIndex===dayIdx && h.exercises && h.exercises[exi] && (h.exercises[exi].name===exName || h.exercises[exi].swappedFrom===exName));
   entries.sort((a,b)=> (b.savedAt||0)-(a.savedAt||0));
   const out = [];
   if(entries[0]){
@@ -2072,7 +2097,7 @@ async function restoreFromSheets(manual){
         const remoteState = JSON.parse(data.state.stateJSON);
         const keepUrl = state.sheetsUrl;
         Object.assign(state, remoteState);
-        healState(state);
+        healState(state); fixSimplePos();
         state.sheetsUrl = keepUrl;
         state.stateSyncedAt = remoteUpdatedAt;
         localStorage.setItem(LS_STATE, JSON.stringify(state)); // persist WITHOUT calling saveState() (avoid re-pushing what we just pulled)
@@ -2133,7 +2158,7 @@ function setHistFilter(f){ histFilter = f; renderHistory(); }
 function renderHistory(){
   if(history.length===0){ document.getElementById('historyList').innerHTML = `<p class="small">No sessions logged yet.</p>`; return; }
   const chips = `<div class="gymbar">${[['all','All'],['current','Current'],['archived','Archived']].map(([k,l])=>`<button class="gymchip ${histFilter===k?'on':''}" onclick="setHistFilter('${k}')">${l}</button>`).join('')}</div>`;
-  const shown = history.filter(h=> histFilter==='all' ? true : (histFilter==='archived' ? isArchived(h.program) : !isArchived(h.program)));
+  const shown = history.filter(h=> (state.showCardio || h.program!=='rota') && (histFilter==='all' ? true : (histFilter==='archived' ? isArchived(h.program) : !isArchived(h.program))));
   document.getElementById('historyList').innerHTML = chips + (shown.length ? '' : `<p class="small">Nothing here.</p>`) + shown.map(h=>{
     if(h.program==='rota'){
       const a = activityOf(h);
@@ -2164,7 +2189,7 @@ function renderSettings(){
   document.getElementById('lastSyncedLabel').textContent = syncedLabel + nameHint;
 
   const progId = state.activeProgram; const prog = PROGRAMS[progId];
-  document.getElementById('progCurrentLabel').textContent = `Currently on: ${prog.label} (${prog.daysPerWeek}x/week${prog.finite? `, ${prog.totalWeeks} weeks`:', ongoing'})`;
+  document.getElementById('progCurrentLabel').textContent = `Currently on: ${prog.label} (${prog.lenLabel || (prog.daysPerWeek+'x/week')}${prog.finite? `, ${prog.totalWeeks} weeks`:', ongoing'})`;
   const {seq, weekPointer} = getPos(progId);
   document.getElementById('deloadSwitch').className = 'switch ' + (state.programs[progId].deload?'on':'');
   document.getElementById('deloadToggleRow').style.display = (prog.family==='nippard') ? 'flex' : 'none';
@@ -2237,6 +2262,12 @@ function toggleDeload(){
   state.programs[progId].deload = !state.programs[progId].deload;
   state.programs[progId].seqIndex = 0;
   saveState(); renderAll();
+}
+function applyCardio(){ document.body.classList.toggle('nocardio', !state.showCardio); const sw=document.getElementById('cardioSwitch'); if(sw) sw.className='switch '+(state.showCardio?'on':''); }
+function toggleCardio(){
+  state.showCardio = !state.showCardio; saveState(); applyCardio();
+  if(!state.showCardio && document.getElementById('page-plan').classList.contains('active')) showTab('train');
+  renderAll(); showToast(state.showCardio ? 'Runs, swims & plan are back.' : 'Runs, swims & plan hidden. Data kept.');
 }
 function toggleCaution(){ state.cautionOn = !state.cautionOn; saveState(); renderAll(); }
 function applyManualPosition(){
@@ -2406,37 +2437,37 @@ const ROTA_BONUS = {
 /* ---- Plan v2 (from 17 Dec 2026): a good week = 2 gym (Full Body A/B), 2 swims, 2 runs. Same 5-2-2-5 days, same index
    convention as ROTA_TEMPLATES. Rules baked in: no back-to-back runs, no gym the day before a run, no Thursday swims,
    child's days empty. Under pressure drop swims first, then the second run — never both gym sessions. ---- */
-const GYM_A_NOTE = 'Full Body A — squat-biased, ~40 min.';
-const GYM_B_NOTE = 'Full Body B — hip-biased, ~40 min.';
+const GYM_A_NOTE = 'Full Body session (~40 min) — the next one in your A1 / B1 / A2 / B2 cycle.';
+const GYM_B_NOTE = GYM_A_NOTE;
 const ROTA_TEMPLATES_V2 = {
   balanced:[
     _NA,
-    _D(_gym('A','PM',{note:GYM_A_NOTE})),
+    _D(_gym('N','PM',{note:GYM_A_NOTE})),
     _D(_swim('PM',{cap:45})),
     _D(_run('AM')),
-    _D(_gym('B','AM',{note:GYM_B_NOTE})),
+    _D(_gym('N','AM',{note:GYM_B_NOTE})),
     _D(_swim('Any',{maybe:true,note:SWIM_MAYBE})),
     _D(_run('AM')),
-    _D(_gym('A','AM',{note:GYM_A_NOTE})),
+    _D(_gym('N','AM',{note:GYM_A_NOTE})),
     _NA,
     _D(_swim('PM',{cap:45})),
     _D(_run('AM',{treadmill:true})),
-    _D(_gym('B','AM',{note:GYM_B_NOTE})),
+    _D(_gym('N','AM',{note:GYM_B_NOTE})),
     _NA, _NA
   ],
   running:[
     _NA,
     _D(_run('PM')),
     _D(_swim('PM',{cap:45,easy:true})),
-    _D(_run('AM'), _gym('A','PM',{note:GYM_A_NOTE+' Do it after the run, later in the day.'})),
+    _D(_run('AM'), _gym('N','PM',{note:GYM_A_NOTE+' Do it after the run, later in the day.'})),
     _REST,
     _D(_run('Any')),
-    _D(_gym('B','Any',{note:GYM_B_NOTE})),
+    _D(_gym('N','Any',{note:GYM_B_NOTE})),
     _D(_swim('AM',{easy:true})),
     _NA,
     _D(_swim('PM',{cap:45,easy:true})),
     _D(_run('AM',{treadmill:true})),
-    _D(_gym('A','AM',{note:GYM_A_NOTE})),
+    _D(_gym('N','AM',{note:GYM_A_NOTE})),
     _NA, _NA
   ],
   swimming:[
@@ -2444,34 +2475,34 @@ const ROTA_TEMPLATES_V2 = {
     _D(_swim('PM',{easy:true,note:'Technique / easy.'})),
     _D(_swim('PM',{cap:45})),
     _D(_run('AM')),
-    _D(_gym('A','AM',{note:GYM_A_NOTE})),
+    _D(_gym('N','AM',{note:GYM_A_NOTE})),
     _D(_swim('Any',{maybe:true,note:SWIM_MAYBE})),
-    _D(_gym('B','AM',{note:GYM_B_NOTE})),
+    _D(_gym('N','AM',{note:GYM_B_NOTE})),
     _D(_swim('AM',{dist:1500,note:'Longer swim if you have the time.'})),
     _NA,
     _D(_swim('PM',{cap:45})),
     _D(_run('AM',{treadmill:true})),
-    _D(_gym('A','AM',{note:GYM_A_NOTE})),
+    _D(_gym('N','AM',{note:GYM_A_NOTE})),
     _NA, _NA
   ],
   gym:[
     _NA,
-    _D(_gym('A','PM',{note:GYM_A_NOTE})),
+    _D(_gym('N','PM',{note:GYM_A_NOTE})),
     _D(_swim('PM',{cap:45,easy:true,note:'Recovery swim.'})),
-    _D(_gym('B','AM',{note:GYM_B_NOTE})),
+    _D(_gym('N','AM',{note:GYM_B_NOTE})),
     _REST,
     _D(_swim('Any',{maybe:true,easy:true,note:SWIM_MAYBE})),
     _D(_run('AM')),
-    _D(_gym('A','AM',{note:GYM_A_NOTE})),
+    _D(_gym('N','AM',{note:GYM_A_NOTE})),
     _NA,
     _D(_swim('PM',{cap:45,easy:true,note:'Recovery swim.'})),
     _D(_run('AM',{treadmill:true})),
-    _D(_gym('B','AM',{note:GYM_B_NOTE})),
+    _D(_gym('N','AM',{note:GYM_B_NOTE})),
     _NA, _NA
   ]
 };
 const ROTA_BLURB_V2 = {
-  balanced:'A good week: 2 gym (Full Body A/B), 2 swims, 2 runs. Gym days are never the day before a run, and there is no Thursday swim.',
+  balanced:'A good week: 2 gym (Full Body cycle), 2 swims, 2 runs. Gym days are never the day before a run, and there is no Thursday swim.',
   running:'Up to 3 runs in the first week (never back-to-back), 2 gym sessions across the fortnight\'s busy stretches, swims kept easy.',
   swimming:'Every pool slot used, one run a week to keep C25K ticking, and 3 Full Body sessions across the fortnight.',
   gym:'Both gym sessions every week, swims as recovery and one run when it fits.'
@@ -2488,7 +2519,7 @@ const C25K = [
   {w:8, runs:Array(3).fill('Run 28 min non-stop.')},
   {w:9, runs:Array(3).fill('Run 30 min non-stop — that\'s your 5K.')}
 ];
-const ROTA_DEFAULT = {focus:'balanced', anchorDate:'2026-11-09', c25k:{week:2, run:3, done:false}, counts:{A:0,B:0,C:0,U:0}, counts2:{A:0,B:0}, done:{}, extras:{}, bonusDates:{'2026-11-09':true}};
+const ROTA_DEFAULT = {focus:'balanced', anchorDate:'2026-11-09', c25k:{week:2, run:3, done:false}, counts:{A:0,B:0,C:0,U:0}, counts2:{A:0,B:0,C:0,D:0}, done:{}, extras:{}, bonusDates:{'2026-11-09':true}};
 
 function rotaState(){
   const def = JSON.parse(JSON.stringify(ROTA_DEFAULT));
@@ -2572,11 +2603,9 @@ function setGymPos(prog, type){
 function nextDueGym(prog){
   const r=rotaState(); const t0=parseD(todayStr()); const kit=GYM_KITS[prog];
   if(prog==='simple'){
-    // Two alternating sessions: do whichever has been done fewer times; on a tie, the one you did NOT do last.
-    const c=countsFor(prog); const [a,b]=kit.types;
-    if((c[a]||0)!==(c[b]||0)) return (c[a]||0)<(c[b]||0) ? a : b;
+    // Fixed fortnight cycle A1 -> B1 -> A2 -> B2 -> A1 ...: whatever follows the last saved session.
     const last = history.find(h=>h.program===prog);
-    return last ? kit.types[(last.dayIndex+1)%kit.types.length] : a;
+    return last ? kit.types[(last.dayIndex+1)%kit.types.length] : kit.types[0];
   }
   for(let i=0;i<14;i++){
     const p=planForDate(fmtD(t0+i)); const it=p.items.find(x=>x.kind==='gym' && x.prog===prog && !r.done[x.key]);
@@ -2588,6 +2617,7 @@ function nextDueGym(prog){
 function startGymSession(type, prog){
   closeModal();
   prog = GYM_KITS[prog] ? prog : progForDate(todayStr());
+  if(!GYM_KITS[prog].types.includes(type)) type = nextDueGym(prog);
   setGymPos(prog, type);
   state.activeProgram=prog; saveState();
   showTab('train'); renderAll();
@@ -2688,6 +2718,7 @@ const KIND_ICON = {run:'🏃', swim:'🏊', gym:'🏋️'};
 function itemTitle(it){
   if(it.kind==='run'){ const nx=c25kNext(); return nx ? `Run — C25K ${nx.label}` : 'Run — free run'; }
   if(it.kind==='swim') return `Swim ${it.dist||1000} m${it.easy?' (easy)':''}`;
+  if(it.prog==='simple' && it.gym==='N') return 'Full Body session';
   const kit = GYM_KITS[it.prog] || GYM_KITS.myfortnight;
   return kit.labels[it.gym] || `Gym ${it.gym}`;
 }
@@ -2701,7 +2732,8 @@ function itemSub(it){
   if(it.bonus) bits.push('bonus slot');
   let s = bits.join(' · ');
   if(it.kind==='run'){ const nx=c25kNext(); if(nx) s += (s?' — ':'') + nx.text; }
-  if(it.kind==='gym'){ const kp=GYM_KITS[it.prog]?it.prog:'myfortnight'; const kit=GYM_KITS[kp]; const rd=((countsFor(kp)[it.gym]||0)%kit.ladder.length); s += (s?' · ':'') + `round ${rd+1}${kit.ladder[rd].deload?' (deload)':''}`; }
+  if(it.kind==='gym' && it.prog==='simple' && it.gym==='N'){ const nt=nextDueGym('simple'); s += (s?' · ':'') + `next in cycle: ${GYM_KITS.simple.chip[nt]}`; }
+  else if(it.kind==='gym'){ const kp=GYM_KITS[it.prog]?it.prog:'myfortnight'; const kit=GYM_KITS[kp]; const rd=((countsFor(kp)[it.gym]||0)%kit.ladder.length); s += (s?' · ':'') + `round ${rd+1}${kit.ladder[rd].deload?' (deload)':''}`; }
   return s;
 }
 function slotHtml(it, date, interactive){
@@ -2794,9 +2826,9 @@ function renderRotaSettings(){
     <div class="field"><label>Monday that starts fortnight week 1</label><input class="inp" type="date" value="${r.anchorDate}" onchange="setRotaAnchor(this.value)"><p class="small" style="margin-top:6px">Week 1 = Tue–Sun with the child away; week 2 = Mon, Wed, Thu, Fri. Move this by 14 days each time if the rota drifts.</p></div>
     <div class="field"><label>Couch to 5K — next run</label><div style="display:flex;gap:8px"><select class="progselect" style="margin:0" id="c25kWeek" onchange="setC25kPos()">${C25K.map(c=>`<option value="${c.w}" ${(!r.c25k.done&&r.c25k.week===c.w)?'selected':''}>Week ${c.w}</option>`).join('')}<option value="done" ${r.c25k.done?'selected':''}>Finished</option></select>
       <select class="progselect" style="margin:0" id="c25kRun" onchange="setC25kPos()">${[1,2,3].map(n=>`<option value="${n}" ${r.c25k.run===n?'selected':''}>Run ${n}</option>`).join('')}</select></div></div>
-    <div class="field"><label>Plan version</label><select class="progselect" style="margin-bottom:0" onchange="setPlanVersion(this.value)"><option value="2" ${r.tplVersion===2?'selected':''}>2 gym · 2 swim · 2 run (Full Body A/B)</option><option value="1" ${r.tplVersion===1?'selected':''}>Previous plan (gym A/B/C/U) — archived</option></select></div>
+    <div class="field"><label>Plan version</label><select class="progselect" style="margin-bottom:0" onchange="setPlanVersion(this.value)"><option value="2" ${r.tplVersion===2?'selected':''}>2 gym · 2 swim · 2 run (Full Body cycle)</option><option value="1" ${r.tplVersion===1?'selected':''}>Previous plan (gym A/B/C/U) — archived</option></select></div>
     <div class="field"><label>New plan starts on</label><input class="inp" type="date" value="${r.v2From}" onchange="setPlanFrom(this.value)"><p class="small" style="margin-top:6px">Days before this date keep showing the previous plan, so nothing already ticked off changes.</p></div>
-    <div class="field"><label>Full Body rounds completed (6-round cycle per session: intro, three RPE 8 rounds, a push round, then a deload)</label><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">${S2_TYPES.map(t=>`<div><span class="small">Full Body ${t}</span><input class="inp" type="number" min="0" max="99" value="${r.counts2[t]||0}" onchange="setRoundCount('simple','${t}',this.value)"></div>`).join('')}</div></div>
+    <div class="field"><label>Full Body rounds completed (one round = one fortnight: A1, B1, A2, B2. Six rounds: intro, three RPE 8 rounds, a push round, then a deload)</label><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${S2_TYPES.map(t=>`<div><span class="small">${S2_CHIP[t].split(' ')[0]}</span><input class="inp" type="number" min="0" max="99" value="${r.counts2[t]||0}" onchange="setRoundCount('simple','${t}',this.value)"></div>`).join('')}</div></div>
     <details style="margin-top:6px"><summary class="small" style="cursor:pointer">Archived: old gym A/B/C/U round counters</summary><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px">${FG_TYPES.map(t=>`<div><span class="small">Gym ${t}</span><input class="inp" type="number" min="0" max="99" value="${r.counts[t]||0}" onchange="setRoundCount('myfortnight','${t}',this.value)"></div>`).join('')}</div></details>`;
 }
 function setPlanVersion(v){ rotaState().tplVersion = (v==='1'?1:2); saveState(); renderPlan(); renderRotaSettings(); renderTrain(); showToast(v==='1'?'Previous plan restored.':'New 2-session plan on.'); }
@@ -3037,8 +3069,14 @@ function renderStrengthProgress(){
 function renderConsistency(){
   const el=document.getElementById('consistency'); if(!el) return;
   const wks=recentWeeks(8); const c={};
-  history.forEach(h=>{ const k=weekKey(h.date); c[k]=(c[k]||0)+1; });
-  const pts=wks.map(k=>({x:shortDate(k), v:c[k]||0, tip:`Week of ${shortDate(k)}: ${c[k]||0} session(s) (gym + runs + swims)`, tbl:String(c[k]||0)}));
+  const cardio = !!state.showCardio;
+  history.forEach(h=>{ if(!cardio && h.program==='rota') return; const k=weekKey(h.date); c[k]=(c[k]||0)+1; });
+  const pts=wks.map(k=>({x:shortDate(k), v:c[k]||0, tip:`Week of ${shortDate(k)}: ${c[k]||0} session(s)${cardio?' (gym + runs + swims)':''}`, tbl:String(c[k]||0)}));
+  if(!cardio){
+    const cut = fmtD(parseD(todayStr())-13); const last14 = history.filter(h=>h.program!=='rota' && h.date>=cut).length;
+    el.innerHTML = `<div class="statgrid">${stat('🏋️ Gym (last 14 days)', last14+'/4')}</div>` + chartBlock('Gym sessions per week', svgBars(pts,{fmt:v=>(+v.toFixed(1))+'',minMax:2,label:'Gym sessions per week'}), pts, 'sessions');
+    return;
+  }
   const tl=fortnightTally();
   el.innerHTML = `<div class="statgrid">${stat('🏃 Runs (fortnight)', tl.run.d+'/'+tl.run.p)}${stat('🏊 Swims (fortnight)', tl.swim.d+'/'+tl.swim.p)}${stat('🏋️ Gym (fortnight)', tl.gym.d+'/'+tl.gym.p)}</div>`
     + chartBlock('All sessions per week', svgBars(pts,{fmt:v=>(+v.toFixed(1))+'',minMax:4,label:'Total sessions per week'}), pts, 'sessions');
@@ -3060,6 +3098,7 @@ function showTab(name){
 function escapeHtml(str){ return String(str).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 function renderAll(){
+  applyCardio();
   renderProgPicker();
   renderTrain();
   renderPlan();
@@ -3068,7 +3107,9 @@ function renderAll(){
   if(document.getElementById('page-settings').classList.contains('active')) renderSettings();
 }
 seedJsaHistoryIfNeeded();
+fixSimplePos();
 renderAll();
+if(!state.showCardio) showTab('train');
 restoreFromSheets(false);
 </script>
 </body>
